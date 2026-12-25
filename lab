@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""스킬 하나를 검사하고 시험한다.
+
+  lab check <스킬 폴더>   모델을 부르지 않는 검사
+  lab eval  <스킬 폴더> [open|effect] [--model M] [--max-usd N]
+"""
+import argparse, glob, os, re, shutil, subprocess, sys
+
+
+def skill_file(d):
+    found = glob.glob(os.path.join(d, "skills", "*", "SKILL.md"))
+    if len(found) != 1:
+        sys.exit(f"SKILL.md 가 1개여야 합니다: {len(found)}개")
+    return found[0]
+
+
+def cases(d):
+    """cases.tsv: open|closed <탭> 유형 <탭> 문장"""
+    rows = []
+    for i, line in enumerate(open(os.path.join(d, "cases.tsv"), encoding="utf-8"), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.rstrip("\n").split("\t")
+        if len(parts) != 3 or parts[0] not in ("open", "closed"):
+            sys.exit(f"cases.tsv {i}행 형식 오류")
+        rows.append(parts)
+    return rows
+
+
+def check(d):
+    errors, notes = [], []
+    path = skill_file(d)
+    name = os.path.basename(os.path.dirname(path))
+    text = open(path, encoding="utf-8").read()
+    r = subprocess.run(["claude", "plugin", "validate", d], capture_output=True, text=True)
+    if r.returncode:
+        errors.append("claude plugin validate 실패: " + (r.stdout + r.stderr).strip()[-400:])
+    m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    front = m.group(1) if m else ""
+    got = re.search(r"^name:\s*(\S+)", front, re.M)
+    desc = re.search(r"^description:\s*(.+)", front, re.M)
+    if not got or got.group(1) != name:
+        errors.append(f"name 이 폴더 이름({name})과 다릅니다")
+    if not desc:
+        errors.append("description 이 없습니다")
+    elif len(desc.group(1)) > 1536:
+        errors.append(f"description {len(desc.group(1))}자: 1,536자에서 잘립니다")
+    if re.search(r"!`[^`]+`", text):
+        notes.append("스킬을 열 때 자동 실행되는 명령이 있습니다. 내용을 확인하세요")
+    kinds = [c[0] for c in cases(d)]
+    if min(kinds.count("open"), kinds.count("closed")) < 5:
+        errors.append("cases.tsv 에 open 과 closed 가 5개씩 있어야 합니다")
+    for n in notes:
+        print("확인", n)
+    for e in errors:
+        print("오류", e)
+    print("검사 통과" if not errors else f"검사 실패 {len(errors)}건")
+    return not errors
+
+
+def write_open_cases(d):
+    """cases.tsv 를 claude plugin eval 형식으로 바꾼다."""
+    name = os.path.basename(os.path.dirname(skill_file(d)))
+    out = os.path.join(d, "evals-open")
+    shutil.rmtree(out, ignore_errors=True)
+    for i, (kind, _, prompt) in enumerate(cases(d), 1):
+        c = os.path.join(out, f"{kind}-{i:02d}")
+        os.makedirs(os.path.join(c, "graders"))
+        with open(os.path.join(c, "prompt.md"), "w", encoding="utf-8") as f:
+            f.write(f"---\nallowed_tools: [Skill]\n---\n\n{prompt}\n")
+        limit = "" if kind == "open" else "min: 0\nmax: 0\n"
+        with open(os.path.join(c, "graders", "skill.md"), "w", encoding="utf-8") as f:
+            f.write("---\ntype: tool_used\ntool: Skill\n"
+                    f"input_match: '\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?{name}\"'\n{limit}---\n")
+    return "evals-open"
+
+
+def evaluate(d, part, model, usd):
+    if part == "open":
+        extra = ["--eval-dir", write_open_cases(d), "--ablation", "none", "--runs", "1"]
+    else:
+        extra = ["--ablation", "with-without", "--runs", "2"]
+    os.makedirs(os.path.join(d, "results"), exist_ok=True)
+    out = os.path.join(d, "results", f"{part}.json")
+    # --no-publish: 기본값이 보고서를 claude.ai 에 올리는 것이라 항상 끈다
+    cmd = ["claude", "plugin", "eval", d, "--no-publish", "--trust-plugin", "--max-cost-usd", str(usd),
+           "--model", model, "-j", "4", "--json", out,
+           "--output-dir", os.path.join(d, "results", part)] + extra
+    code = subprocess.run(cmd, stdin=subprocess.DEVNULL).returncode
+    print(f"claude plugin eval 종료 코드 {code} (1 = 기준 미달 사례 있음, 2 = 중단)")
+    return code in (0, 1)
+
+
+if __name__ == "__main__":
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("command", choices=["check", "eval"])
+    a.add_argument("dir")
+    a.add_argument("part", nargs="?", choices=["open", "effect"], default="open")
+    a.add_argument("--model", default="claude-opus-5-6")
+    a.add_argument("--max-usd", type=float, default=3)
+    x = a.parse_args()
+    d = os.path.abspath(x.dir)
+    ok = check(d) if x.command == "check" else evaluate(d, x.part, x.model, x.max_usd)
+    sys.exit(0 if ok else 1)

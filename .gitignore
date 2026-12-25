@@ -1,0 +1,6 @@
+# 실행 원본(대화 전문이 들어 있다)
+results/
+# cases.tsv 에서 만들어 내는 시험 폴더
+evals-open/
+__pycache__/
+.DS_Store

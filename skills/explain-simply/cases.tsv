@@ -1,0 +1,11 @@
+# 종류	유형	문장
+open	호출어	OAuth 로그인이 어떻게 돌아가는지 그림으로 쉽게 설명해 줘.
+open	일반	쿠버네티스를 처음 써 보는데 파드, 서비스, 인그레스가 서로 무슨 관계야?
+open	일반	메시지 큐를 왜 쓰는지 모르겠어. 개념부터 알려 줘.
+open	간접	팀 회의에서 이벤트 소싱 얘기가 나왔는데 하나도 못 알아들었어.
+open	간접	CAP 정리 문서를 세 번 읽었는데 아직도 감이 안 와.
+closed	짧은 사실	PostgreSQL 기본 포트 번호가 뭐야?
+closed	비슷한 말	이 문장을 더 쉬운 영어 단어로 바꿔 줘: We need to ascertain the root cause.
+closed	비슷한 말	파이썬에서 리스트를 쉽게 뒤집는 코드 한 줄만 줘.
+closed	전문가	Kafka 운영 5년 했어. cooperative-sticky 와 range 할당 전략 차이만 짧게 정리해 줘.
+closed	코드 수정	이 함수 이름을 getUser 에서 fetchUser 로 바꿔 줘: function getUser(id) { return db.find(id) }
